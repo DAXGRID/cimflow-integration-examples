@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CimFlow.Example/CimFlow.Example.csproj" />
+  </Folder>
+</Solution>
