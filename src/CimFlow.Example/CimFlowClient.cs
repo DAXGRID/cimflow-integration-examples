@@ -104,15 +104,36 @@ public sealed class CimFlowClient(Uri baseUrl, string username, string password)
         return await response.Content.ReadFromJsonAsync<List<CimFlowFileEntry>>(cancellationToken) ?? [];
     }
 
+    /// <summary>
+    /// Downloads a file. If the connection drops while the body is being read, the download starts over
+    /// from the beginning, up to <see cref="MaxAttempts"/> times.
+    /// </summary>
     public async Task DownloadAsync(string folder, string remoteFileName, string localFilePath, CancellationToken cancellationToken = default)
     {
-        using var response = await SendWithRetryAsync(
-            () => new HttpRequestMessage(HttpMethod.Get, $"{folder}/{Uri.EscapeDataString(remoteFileName)}"),
-            cancellationToken,
-            HttpCompletionOption.ResponseHeadersRead);
+        for (var attempt = 1; ; attempt++)
+        {
+            // Failures before the body starts (status codes, connection errors) are retried by SendWithRetryAsync.
+            using var response = await SendWithRetryAsync(
+                () => new HttpRequestMessage(HttpMethod.Get, $"{folder}/{Uri.EscapeDataString(remoteFileName)}"),
+                cancellationToken,
+                HttpCompletionOption.ResponseHeadersRead);
 
-        await using var destination = File.Create(localFilePath);
-        await response.Content.CopyToAsync(destination, cancellationToken);
+            try
+            {
+                // File.Create truncates, so a partial file from a failed attempt is overwritten.
+                await using var destination = File.Create(localFilePath);
+                await response.Content.CopyToAsync(destination, cancellationToken);
+                return;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException && attempt < MaxAttempts)
+            {
+                var delay = InitialRetryDelay * attempt;
+
+                Console.WriteLine($"Download attempt {attempt}/{MaxAttempts} of {remoteFileName} failed ({ex.GetBaseException().Message}). " +
+                                  $"Retrying in {delay.TotalSeconds:0}s.");
+                await Task.Delay(delay, cancellationToken);
+            }
+        }
     }
 
     /// <summary>Polls /error_archive and /output until the uploaded file has been processed.</summary>

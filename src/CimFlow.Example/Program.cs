@@ -66,6 +66,10 @@ public static class Program
         {
             return Fail($"Request failed after {CimFlowClient.MaxAttempts} attempts: {ex.Message}");
         }
+        catch (IOException ex)
+        {
+            return Fail($"Download failed after {CimFlowClient.MaxAttempts} attempts: {ex.Message}");
+        }
     }
 
     private static int Fail(string message)
